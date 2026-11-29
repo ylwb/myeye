@@ -199,8 +199,11 @@ class AcpSandboxProvisioner {
     }
     final www = head.headers.value('www-authenticate') ?? '';
     await head.drain<void>().catchError((_) {});
-    final realm = _bearerParam(www, 'realm');
+    var realm = _bearerParam(www, 'realm');
     final service = _bearerParam(www, 'service');
+    if (realm.isNotEmpty && !realm.startsWith('http')) {
+      realm = 'https://$realm';
+    }
     if (realm.isEmpty) {
       throw StateError('no auth realm in: $www');
     }
@@ -223,7 +226,11 @@ class AcpSandboxProvisioner {
     for (final part in header.split(',')) {
       final eq = part.indexOf('=');
       if (eq < 0) continue;
-      if (part.substring(0, eq).trim() == key) {
+      final keyPart = part.substring(0, eq).trim();
+      // The first param is `Bearer key="value"` — take the last token so
+      // the leading scheme is ignored.
+      final tokens = keyPart.split(RegExp(r'\s+'));
+      if (tokens.isNotEmpty && tokens.last == key) {
         return part.substring(eq + 1).trim().replaceAll('"', '');
       }
     }
