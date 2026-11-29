@@ -36,6 +36,7 @@ class AcpSandboxProvisioner {
     required this.imageRef,
     this.prootPath = 'proot',
     this.libDir,
+    this.localRootfs,
     this.agentPackages = const [
       '@earendil-works/pi-coding-agent',
       'pi-acp',
@@ -54,6 +55,10 @@ class AcpSandboxProvisioner {
 
   /// Directory holding libtalloc.so.2 (bundled alongside proot).
   final String? libDir;
+
+  /// Path to a bundled rootfs tar.gz (in APK assets). When set and present
+  /// the sandbox is extracted locally — no OCI pull / network needed.
+  final String? localRootfs;
 
   final List<String> agentPackages;
   final void Function(double progress, String message)? onProgress;
@@ -74,12 +79,18 @@ class AcpSandboxProvisioner {
     Directory(rootfsDir).createSync(recursive: true);
     try {
       _stage = AcpSandboxStage.pulling;
-      final tmp = File('$rootfsDir/acp-rootfs.tar.gz');
-      await _pullLayer(imageRef, tmp);
-
-      _stage = AcpSandboxStage.extracting;
-      await _extractTarGz(tmp, rootfsDir);
-      await tmp.delete();
+      final bundled = localRootfs;
+      if (bundled != null && File(bundled).existsSync()) {
+        // Bundled rootfs in APK assets: extract locally, no network.
+        _stage = AcpSandboxStage.extracting;
+        await _extractTarGz(File(bundled), rootfsDir);
+      } else {
+        final tmp = File('$rootfsDir/acp-rootfs.tar.gz');
+        await _pullLayer(imageRef, tmp);
+        _stage = AcpSandboxStage.extracting;
+        await _extractTarGz(tmp, rootfsDir);
+        await tmp.delete();
+      }
 
       _stage = AcpSandboxStage.installing;
       await _chrootRun(
@@ -287,37 +298,34 @@ class AcpSandboxProvisioner {
     final raw = GZipDecoder().decodeBytes(bytes);
     final archive = TarDecoder().decodeBytes(raw);
     for (final entry in archive) {
-      final data = entry as Map<String, dynamic>;
-      final name = data['path'] as String? ?? '';
-      if (name.isEmpty || name.contains('..') || name.startsWith('/')) continue;
+      final name = entry.name;
+      if (name.isEmpty || name.contains('..') || name.startsWith('/')) {
+        continue;
+      }
       final path = '$destDir/$name';
-      if (_isSymlink(data['type'])) {
-        final target = data['link'] as String? ?? '';
+      if (entry.isSymbolicLink) {
         Directory(path).parent.createSync(recursive: true);
-        final res = Process.runSync('ln', ['-sfn', target, path]);
+        final res = Process.runSync('ln', ['-sfn', entry.symbolicLink ?? '', path]);
         if (res.exitCode != 0) {
           throw StateError('symlink failed for $name: ${res.stderr}');
         }
         continue;
       }
-      if (name.endsWith('/')) {
+      if (!entry.isFile) {
         Directory(path).createSync(recursive: true);
         continue;
       }
       Directory(path).parent.createSync(recursive: true);
-      final payload = data['data'];
-      if (payload is List<int>) {
-        File(path).writeAsBytesSync(payload);
+      final content = entry.content;
+      if (content != null) {
+        File(path).writeAsBytesSync(content);
       }
-      final mode = data['mode'] as int? ?? 0;
+      final mode = entry.mode ?? 0;
       if (mode & 0x111 != 0) {
         Process.runSync('chmod', ['755', path]);
       }
     }
   }
-
-  bool _isSymlink(Object? type) =>
-      type == 2 || type == 0x50 || type == 'link' || type == 'symbolic-link';
 
   Future<void> _chrootRun(String shellCommand) async {
     final args = <String>[

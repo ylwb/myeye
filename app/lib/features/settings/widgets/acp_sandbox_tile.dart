@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../acp/acp_config.dart';
 import '../../../acp/acp_proot_bundler.dart';
 import '../../../acp/acp_provisioner.dart';
+import '../../../acp/acp_rootfs_bundler.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../utils/app_directories.dart';
 
@@ -33,11 +34,13 @@ class _AcpSandboxTileState extends State<AcpSandboxTile> {
     try {
       final dir = await AppDirectories.getAppDataDirectory();
       final paths = await AcpProotBundler.ensureExtracted();
+      final rootfsTar = await AcpRootfsBundler.ensureExtracted();
       final provisioner = AcpSandboxProvisioner(
         rootfsDir: '${dir.path}/acp-rootfs',
         imageRef: _imageRef,
         prootPath: paths.prootPath,
         libDir: paths.libDir,
+        localRootfs: rootfsTar,
         onProgress: (p, m) {
           if (!mounted) return;
           setState(() {
@@ -93,6 +96,33 @@ class _AcpSandboxTileState extends State<AcpSandboxTile> {
             ),
             onChanged: (v) => settings.setAcpApiKey(v),
           ),
+        ),
+        ExpansionTile(
+          dense: true,
+          title: const Text('服务商 API Key'),
+          subtitle: const Text('按 provider 分别配置（env 注入沙箱）'),
+          children: [
+            for (final env in const [
+              'OPENAI_API_KEY',
+              'ANTHROPIC_API_KEY',
+              'SENSENOVA_API_KEY',
+              'DEEPSEEK_API_KEY',
+            ])
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextFormField(
+                  initialValue: settings.acpProviderKeys[env],
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: env,
+                    hintText: '${env.replaceAll('_API_KEY', '')} API key',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => settings.setAcpProviderKey(env, v),
+                ),
+              ),
+          ],
         ),
         if (_running)
           Padding(

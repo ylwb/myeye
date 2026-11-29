@@ -124,6 +124,7 @@ class SettingsProvider extends ChangeNotifier {
 
   static const String _themeModeKey = 'theme_mode_v1';
   static const String _acpApiKeyKey = 'acp_api_key_v1';
+  static const String _acpProviderKeysKey = 'acp_provider_keys_v1';
   static const String _providerConfigsKey = 'provider_configs_v1';
   static const String _pinnedModelsKey = 'pinned_models_v1';
   static const String _selectedModelKey = 'selected_model_v1';
@@ -757,6 +758,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     _themePaletteId = prefs.getString(_themePaletteKey) ?? 'default';
     _acpApiKey = prefs.getString(_acpApiKeyKey) ?? '';
+    _acpProviderKeys = _decodeProviderKeys(prefs.getString(_acpProviderKeysKey));
     _useDynamicColor = prefs.getBool(_useDynamicColorKey) ?? true;
     _loadCustomThemes(prefs);
     final cfgStr = prefs.getString(_providerConfigsKey);
@@ -1651,6 +1653,33 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setAcpApiKey(String v) async {
     _acpApiKey = v;
     await _preferences.setString(_acpApiKeyKey, v);
+  }
+
+  Map<String, String> _acpProviderKeys = {};
+  Map<String, String> get acpProviderKeys => Map.unmodifiable(_acpProviderKeys);
+
+  /// Set (or clear, when [v] is empty) the key for a provider env var.
+  Future<void> setAcpProviderKey(String envName, String v) async {
+    if (v.trim().isEmpty) {
+      _acpProviderKeys.remove(envName);
+    } else {
+      _acpProviderKeys[envName] = v.trim();
+    }
+    notifyListeners();
+    await _preferences.setString(
+      _acpProviderKeysKey,
+      jsonEncode(_acpProviderKeys),
+    );
+  }
+
+  Map<String, String> _decodeProviderKeys(String? s) {
+    if (s == null || s.isEmpty) return {};
+    try {
+      final m = jsonDecode(s) as Map<String, dynamic>;
+      return m.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      return {};
+    }
   }
 
   Future<void> setGlobalProxyType(String v) async {

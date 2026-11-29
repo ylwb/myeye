@@ -30,6 +30,9 @@ class AcpSessionManager {
   String prootPath = 'proot';
   String? libDir;
 
+  /// Provider -> API key map, injected as env vars (one per provider).
+  Map<String, String> providerKeys = {};
+
   final List<String> agentCommand;
   final bool useProot;
   final String? rootfs;
@@ -48,6 +51,7 @@ class AcpSessionManager {
     if (_started && client?.isRunning == true) return;
     final effRootfs = sandboxDir ?? rootfs;
     final env = <String, String>{
+      ...providerKeys,
       if (apiKey.isNotEmpty) 'OPENAI_API_KEY': apiKey,
       if (libDir != null) 'LD_LIBRARY_PATH': libDir!,
     };

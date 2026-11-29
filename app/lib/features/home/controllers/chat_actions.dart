@@ -35,6 +35,8 @@ import '../../../core/models/conversation.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/models/reasoning_request.dart';
+import '../../../acp/acp_proot_bundler.dart';
+import '../../../acp/acp_provisioner.dart';
 import '../../../acp/acp_session.dart';
 import '../../../core/services/api/chat_api_service.dart';
 import '../../../core/services/api/providers/openai/responses_history.dart';
@@ -2990,8 +2992,10 @@ class ChatActions {
     if (manager == null) return;
     // Lazily inject the UI-configured key before the session opens.
     manager.apiKey = contextProvider.read<SettingsProvider>().acpApiKey;
-    // TODO(kelivo-acp): resolve the workspace directory from the assistant's
-    // defaultWorkspaceId / WorkspaceBinding instead of the process cwd.
+    manager.providerKeys =
+        contextProvider.read<SettingsProvider>().acpProviderKeys;
+    // Use the on-device sandbox if provisioning is ready.
+    await _attachSandboxIfReady(manager);
     await manager.ensureSession();
     final text = _lastUserText(ctx.apiMessages);
     manager.onEvent = (event) {
@@ -3000,6 +3004,25 @@ class ChatActions {
       }
     };
     await manager.prompt(text);
+  }
+
+  /// If the on-device sandbox has been provisioned, run the agent inside it.
+  Future<void> _attachSandboxIfReady(AcpSessionManager manager) async {
+    try {
+      final dir = await AppDirectories.getAppDataDirectory();
+      final rootfsDir = '${dir.path}/acp-rootfs';
+      final provisioner = AcpSandboxProvisioner(
+        rootfsDir: rootfsDir,
+        imageRef: 'docker.m.daocloud.io/library/debian:trixie',
+      );
+      if (!await provisioner.isReady()) return;
+      final paths = await AcpProotBundler.ensureExtracted();
+      manager.sandboxDir = rootfsDir;
+      manager.prootPath = paths.prootPath;
+      manager.libDir = paths.libDir;
+    } catch (_) {
+      // Sandbox is optional — fall back to the direct agent path.
+    }
   }
 
   /// Last user text block in API-message form (role/content maps).
