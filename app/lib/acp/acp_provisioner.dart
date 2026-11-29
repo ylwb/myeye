@@ -316,10 +316,7 @@ class AcpSandboxProvisioner {
         continue;
       }
       Directory(path).parent.createSync(recursive: true);
-      final content = entry.content;
-      if (content != null) {
-        File(path).writeAsBytesSync(content);
-      }
+      File(path).writeAsBytesSync(entry.content);
       final mode = entry.mode ?? 0;
       if (mode & 0x111 != 0) {
         Process.runSync('chmod', ['755', path]);
